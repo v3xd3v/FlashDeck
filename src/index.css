@@ -1,0 +1,84 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #0c0c0e;
+    color: #e4e4e7;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #27272a transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #27272a;
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #3f3f46;
+  }
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.panel {
+  @apply rounded-lg border border-line bg-bg-subtle;
+}
+
+.panel-inner {
+  @apply rounded-md border border-line bg-bg;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-md border border-line bg-bg-elevated px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-bg-hover hover:border-line-strong hover:text-white disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-md border border-zinc-200 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-subtle {
+  @apply inline-flex items-center justify-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:bg-bg-elevated hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-danger {
+  @apply inline-flex items-center justify-center gap-2 rounded-md border border-line bg-bg-elevated px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-red-900/80 hover:bg-red-950/40 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.field {
+  @apply w-full rounded-md border border-line bg-bg px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none transition focus:border-zinc-500;
+}
+
+.label-muted {
+  @apply text-[11px] font-medium text-zinc-500;
+}

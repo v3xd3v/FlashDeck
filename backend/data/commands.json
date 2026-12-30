@@ -1,0 +1,368 @@
+[
+  {
+    "id": "adb_devices",
+    "protocol": "adb",
+    "title": "Список ADB устройств",
+    "description": "Показать все подключённые устройства в ADB/Recovery/Sideload с моделью и статусом.",
+    "args": ["devices", "-l"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "adb_getprop_summary",
+    "protocol": "adb",
+    "title": "Краткая инфа о системе",
+    "description": "Вывести бренд, модель, Android, патч безопасности, платформу и состояние BL.",
+    "args": ["shell", "echo model=$(getprop ro.product.model); echo brand=$(getprop ro.product.brand); echo android=$(getprop ro.build.version.release); echo patch=$(getprop ro.build.version.security_patch); echo soc=$(getprop ro.board.platform); echo slot=$(getprop ro.boot.slot_suffix); echo locked=$(getprop ro.boot.flash.locked)"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "adb_reboot_bootloader",
+    "protocol": "adb",
+    "title": "Перезагрузить в Bootloader",
+    "description": "Перевод устройства из Android в Fastboot / Bootloader.",
+    "args": ["reboot", "bootloader"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "adb_reboot_fastbootd",
+    "protocol": "adb",
+    "title": "Перезагрузить в Fastbootd",
+    "description": "Перевод в userspace fastbootd (нужно для dynamic partitions / super).",
+    "args": ["reboot", "fastboot"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "adb_reboot_recovery",
+    "protocol": "adb",
+    "title": "Перезагрузить в Recovery",
+    "description": "Отправить устройство в recovery mode.",
+    "args": ["reboot", "recovery"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "adb_reboot_edl",
+    "protocol": "adb",
+    "title": "Перезагрузить в EDL / Preloader",
+    "description": "На части MTK V6 и Qualcomm будит прелоадер/EDL (полезно перед mtkclient).",
+    "args": ["reboot", "edl"],
+    "risk": "warn",
+    "brands": ["all", "xiaomi", "transsion"],
+    "params": []
+  },
+  {
+    "id": "adb_list_packages_3p",
+    "protocol": "adb",
+    "title": "Список сторонних приложений",
+    "description": "Показывает установленные пользовательские пакеты (-3).",
+    "args": ["shell", "pm", "list", "packages", "-3"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "adb_disable_pkg",
+    "protocol": "adb",
+    "title": "Заморозить пакет (pm disable)",
+    "description": "Отключает системный или мусорный пакет без рута для user 0.",
+    "args": ["shell", "pm", "disable-user", "--user", "0", "{package}"],
+    "risk": "warn",
+    "brands": ["all", "xiaomi", "transsion", "realme_oppo", "samsung"],
+    "params": [
+      {"key": "package", "label": "Имя пакета", "placeholder": "com.miui.analytics"}
+    ]
+  },
+  {
+    "id": "adb_uninstall_pkg",
+    "protocol": "adb",
+    "title": "Удалить пакет для user 0",
+    "description": "Деблоат без root. Можно вернуть через cmd package install-existing.",
+    "args": ["shell", "pm", "uninstall", "--user", "0", "{package}"],
+    "risk": "warn",
+    "brands": ["all", "xiaomi", "transsion", "realme_oppo", "samsung"],
+    "params": [
+      {"key": "package", "label": "Имя пакета", "placeholder": "com.xiaomi.mipicks"}
+    ]
+  },
+  {
+    "id": "adb_sideload",
+    "protocol": "adb",
+    "title": "ADB Sideload ZIP",
+    "description": "Прошивка OTA/модуля через adb sideload в режиме Recovery.",
+    "args": ["sideload", "{file}"],
+    "risk": "warn",
+    "brands": ["all"],
+    "params": [
+      {"key": "file", "label": "Путь к ZIP", "placeholder": "/path/to/update.zip", "kind": "file"}
+    ]
+  },
+  {
+    "id": "adb_pull_boot_log",
+    "protocol": "adb",
+    "title": "Снять logcat (последние 300 строк)",
+    "description": "Быстрый дамп последних логов системы.",
+    "args": ["logcat", "-d", "-t", "300"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_devices",
+    "protocol": "fastboot",
+    "title": "Список Fastboot устройств",
+    "description": "Проверить, видит ли система телефон в bootloader/fastbootd.",
+    "args": ["devices"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_getvar_all",
+    "protocol": "fastboot",
+    "title": "Fastboot getvar all",
+    "description": "Вытащить все переменные загрузчика (product, unlocked, current-slot, anti, разделы).",
+    "args": ["getvar", "all"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_unlock",
+    "protocol": "fastboot",
+    "title": "Unlock Bootloader (flashing unlock)",
+    "description": "Стандартная разблокировка загрузчика. Стирает userdata!",
+    "args": ["flashing", "unlock"],
+    "risk": "danger",
+    "brands": ["all", "transsion", "generic"],
+    "params": []
+  },
+  {
+    "id": "fb_oem_unlock",
+    "protocol": "fastboot",
+    "title": "Unlock Bootloader (oem unlock)",
+    "description": "Старая команда разблокировки для более старых/вендорских загрузчиков.",
+    "args": ["oem", "unlock"],
+    "risk": "danger",
+    "brands": ["all", "xiaomi", "generic"],
+    "params": []
+  },
+  {
+    "id": "fb_lock",
+    "protocol": "fastboot",
+    "title": "Lock Bootloader (flashing lock)",
+    "description": "Блокировка загрузчика. ТОЛЬКО на 100% стоковой прошивке, иначе кирпич!",
+    "args": ["flashing", "lock"],
+    "risk": "danger",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_set_active_a",
+    "protocol": "fastboot",
+    "title": "Переключить слот → A",
+    "description": "Устанавливает активным загрузочный слот A.",
+    "args": ["set_active", "a"],
+    "risk": "warn",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_set_active_b",
+    "protocol": "fastboot",
+    "title": "Переключить слот → B",
+    "description": "Устанавливает активным загрузочный слот B.",
+    "args": ["set_active", "b"],
+    "risk": "warn",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_flash_vbmeta_disable",
+    "protocol": "fastboot",
+    "title": "Прошить vbmeta (disable verity/verification)",
+    "description": "Отключает AVB-проверку при прошивке кастомного boot/recovery/GSI.",
+    "args": ["flash", "vbmeta", "--disable-verity", "--disable-verification", "{file}"],
+    "risk": "danger",
+    "brands": ["all", "xiaomi", "transsion", "realme_oppo"],
+    "params": [
+      {"key": "file", "label": "Файл vbmeta.img", "placeholder": "/path/to/vbmeta.img", "kind": "file"}
+    ]
+  },
+  {
+    "id": "fb_boot_img",
+    "protocol": "fastboot",
+    "title": "Временная загрузка образа (fastboot boot)",
+    "description": "Грузит boot/recovery в RAM без прошивки на флеш — удобно для тестов.",
+    "args": ["boot", "{file}"],
+    "risk": "warn",
+    "brands": ["all"],
+    "params": [
+      {"key": "file", "label": "Образ .img", "placeholder": "/path/to/boot.img", "kind": "file"}
+    ]
+  },
+  {
+    "id": "fb_erase_misc",
+    "protocol": "fastboot",
+    "title": "Очистить misc",
+    "description": "Часто спасает из циклического входа в recovery/fastboot.",
+    "args": ["erase", "misc"],
+    "risk": "warn",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_reboot_fastbootd",
+    "protocol": "fastboot",
+    "title": "Переход в Fastbootd",
+    "description": "Перезагрузить из обычного bootloader в userspace fastbootd.",
+    "args": ["reboot", "fastboot"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "fb_xiaomi_anti",
+    "protocol": "fastboot",
+    "title": "Xiaomi: проверить Anti-Rollback",
+    "description": "Показывает индекс anti — не шей прошивку с более низким значением.",
+    "args": ["getvar", "anti"],
+    "risk": "safe",
+    "brands": ["xiaomi"],
+    "params": []
+  },
+  {
+    "id": "fb_wipe_userdata",
+    "protocol": "fastboot",
+    "title": "Стереть userdata (-w)",
+    "description": "Полный сброс пользовательских данных и кеша.",
+    "args": ["-w"],
+    "risk": "danger",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "mtk_target_config",
+    "protocol": "mtk",
+    "title": "MTK: Target Config (SBC/DAA/SLA)",
+    "description": "Показывает защиту чипсета — включён ли Secure Boot, DAA и SLA.",
+    "args": ["gettargetconfig"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "mtk_printgpt",
+    "protocol": "mtk",
+    "title": "MTK: Прочитать таблицу разделов (GPT)",
+    "description": "Печатает все разделы на флеш-памяти через mtkclient.",
+    "args": ["printgpt"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "mtk_unlock_seccfg",
+    "protocol": "mtk",
+    "title": "MTK: Unlock Bootloader (seccfg)",
+    "description": "Разблокировка загрузчика напрямую через запись seccfg в BROM/Preloader.",
+    "args": ["da", "seccfg", "unlock"],
+    "risk": "danger",
+    "brands": ["all", "xiaomi", "transsion", "realme_oppo"],
+    "params": []
+  },
+  {
+    "id": "mtk_lock_seccfg",
+    "protocol": "mtk",
+    "title": "MTK: Lock Bootloader (seccfg)",
+    "description": "Обратная блокировка seccfg. Убедись, что стоит полный сток!",
+    "args": ["da", "seccfg", "lock"],
+    "risk": "danger",
+    "brands": ["all", "xiaomi", "transsion", "realme_oppo"],
+    "params": []
+  },
+  {
+    "id": "mtk_vbmeta_disable",
+    "protocol": "mtk",
+    "title": "MTK: Пропатчить vbmeta (off)",
+    "description": "Отключает AVB-проверку (dm-verity) через mtkclient.",
+    "args": ["da", "vbmeta", "3"],
+    "risk": "danger",
+    "brands": ["all", "xiaomi", "transsion"],
+    "params": []
+  },
+  {
+    "id": "mtk_dump_preloader",
+    "protocol": "mtk",
+    "title": "MTK: Сдампить preloader",
+    "description": "Сохраняет preloader с устройства в текущую папку бэкапов.",
+    "args": ["dumppreloader"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "mtk_efuse",
+    "protocol": "mtk",
+    "title": "MTK: Прочитать eFuse",
+    "description": "Выводит флаги безопасности eFuse.",
+    "args": ["da", "efuse"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "mtk_erase_metadata_userdata",
+    "protocol": "mtk",
+    "title": "MTK: Вайп metadata + userdata",
+    "description": "Чистит зашифрованные данные (после unlock BL, чтобы не висел на лого).",
+    "args": ["e", "metadata,userdata"],
+    "risk": "danger",
+    "brands": ["all", "xiaomi", "transsion"],
+    "params": []
+  },
+  {
+    "id": "mtk_reset",
+    "protocol": "mtk",
+    "title": "MTK: Перезагрузить устройство",
+    "description": "Посылает команду reset из BROM/DA.",
+    "args": ["reset"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": []
+  },
+  {
+    "id": "mtk_read_part",
+    "protocol": "mtk",
+    "title": "MTK: Считать раздел в файл",
+    "description": "Сливает указанный раздел в .bin/.img файл.",
+    "args": ["r", "{partition}", "{file}"],
+    "risk": "safe",
+    "brands": ["all"],
+    "params": [
+      {"key": "partition", "label": "Раздел", "placeholder": "boot_a"},
+      {"key": "file", "label": "Куда сохранить", "placeholder": "/home/v3xdev/FlashDeckBackups/boot_a.img"}
+    ]
+  },
+  {
+    "id": "mtk_write_part",
+    "protocol": "mtk",
+    "title": "MTK: Записать раздел из файла",
+    "description": "Прошивает выбранный файл прямо в раздел.",
+    "args": ["w", "{partition}", "{file}"],
+    "risk": "danger",
+    "brands": ["all"],
+    "params": [
+      {"key": "partition", "label": "Раздел", "placeholder": "boot_a"},
+      {"key": "file", "label": "Файл образа", "placeholder": "/path/to/boot.img", "kind": "file"}
+    ]
+  }
+]

@@ -1,0 +1,98 @@
+{
+  "name": "flashdeck",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Modern cross-platform MTK / Fastboot / ADB flash & service suite",
+  "author": "v3xdev",
+  "homepage": "https://github.com/v3xdev/flashdeck",
+  "main": "electron/main.mjs",
+  "scripts": {
+    "dev:web": "vite",
+    "dev:electron": "cross-env FLASHDECK_DEV_URL=http://localhost:5173 electron .",
+    "dev": "concurrently -k \"npm:dev:web\" \"wait-on http://localhost:5173 && npm run dev:electron\"",
+    "build": "vite build",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "dist:deb": "npm run build && electron-builder --linux deb",
+    "dist:win": "npm run build && electron-builder --win nsis portable"
+  },
+  "dependencies": {
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "wait-on": "^8.0.2"
+  },
+  "build": {
+    "appId": "dev.v3x.flashdeck",
+    "productName": "FlashDeck",
+    "copyright": "FlashDeck",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!.venv/**/*",
+          "!.venv",
+          "!**/__pycache__/**/*",
+          "!**/*.pyc"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "maintainer": "v3xdev <v3xdev@localhost>",
+      "synopsis": "MTK / Fastboot / ADB flash and service suite"
+    },
+    "deb": {
+      "depends": [
+        "python3",
+        "python3-venv",
+        "python3-pip"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "artifactName": "${productName}-${version}-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-${arch}-portable.${ext}"
+    }
+  }
+}

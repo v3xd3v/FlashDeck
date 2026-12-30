@@ -1,0 +1,93 @@
+[
+  {
+    "id": "generic",
+    "name": "Generic / Любой Android",
+    "short": "Generic",
+    "accent": "#38bdf8",
+    "chip_hint": "MTK V5/V6 + ADB/Fastboot",
+    "brom_combo": "Выключи телефон → зажми Vol+ и Vol− (или только Vol−) → подключи USB.",
+    "fastboot_combo": "Выключи → Vol− + Power (или adb reboot bootloader).",
+    "critical_partitions": ["nvram", "nvdata", "nvcfg", "protect1", "protect2", "proinfo", "seccfg", "persist"],
+    "notes": [
+      "Перед любым Unlock/Lock/Erase делай бэкап NVRAM/NVDATA/PROINFO/SECCFG.",
+      "На свежих MTK V6 (MT6789/MT6855/MT6895+) BROM закрыт — нужен preloader-режим и подходящий --loader."
+    ],
+    "unlock_hint": "Fastboot: flashing unlock / oem unlock. MTK BROM: da seccfg unlock."
+  },
+  {
+    "id": "xiaomi",
+    "name": "Xiaomi / Redmi / POCO",
+    "short": "Xiaomi",
+    "accent": "#f97316",
+    "chip_hint": "MIUI / HyperOS • MTK",
+    "brom_combo": "Выключи → зажми Vol+ и Vol− → подключи USB. На новых HyperOS часто работает только TestPoint или auth-loader.",
+    "fastboot_combo": "Выключи → Vol− + Power.",
+    "critical_partitions": ["nvram", "nvdata", "nvcfg", "protect1", "protect2", "proinfo", "seccfg", "persist", "efs"],
+    "notes": [
+      "Не шей чужой preloader и не затирай nvram/nvdata — словишь вечный null IMEI и NV data corrupted.",
+      "На HyperOS и V6 (MT6789/MT6835/MT6877+) официальный unlock идёт через Mi Community/таймер, а mtkclient требует SLA/DAA-лоадер или дыру.",
+      "Следи за Anti-Rollback (ARB) при даунгрейде прошивки через fastboot."
+    ],
+    "unlock_hint": "Старые MTK: da seccfg unlock (или bypass). Новые: Mi Unlock / auth-loader."
+  },
+  {
+    "id": "transsion",
+    "name": "Tecno / Infinix / Itel",
+    "short": "Transsion",
+    "accent": "#22c55e",
+    "chip_hint": "HiOS / XOS • MTK V5/V6",
+    "brom_combo": "Выключи → Vol+ + Vol− (иногда только Vol+) → USB. На MT6789/G99 — preloader без кнопок или через --loader.",
+    "fastboot_combo": "adb reboot bootloader (кнопочный вход часто ведёт сначала в recovery → Reboot to bootloader).",
+    "critical_partitions": ["nvram", "nvdata", "nvcfg", "protect1", "protect2", "proinfo", "seccfg", "persist", "tkv", "tranfs"],
+    "notes": [
+      "Всегда бэкапь proinfo, nvram, nvdata и tkv — там серийники и привязки Transsion.",
+      "Если устройство с PayJoy / MDM, не сноси разделы вслепую — проще сначала слить полный дамп ключевых партиций."
+    ],
+    "unlock_hint": "Fastboot: fastboot flashing unlock (если открыт OEM). MTK: da seccfg unlock."
+  },
+  {
+    "id": "realme_oppo",
+    "name": "Realme / Oppo / OnePlus",
+    "short": "Realme/Oppo",
+    "accent": "#eab308",
+    "chip_hint": "ColorOS / Realme UI • MTK",
+    "brom_combo": "Выключи → Vol+ + Vol− → USB. VID часто 22d9:0006 (OPPO Preloader).",
+    "fastboot_combo": "На части моделей fastboot урезан до активации Deep Testing APK.",
+    "critical_partitions": ["nvram", "nvdata", "nvcfg", "protect1", "protect2", "proinfo", "seccfg", "opporeserve2", "oplusreserve2", "cdt_engineering"],
+    "notes": [
+      "Бэкапь oplusreserve2 / opporeserve2 и cdt_engineering — критично для загрузки и датчиков.",
+      "Если fastboot пишет unknown command — на устройстве не активирован unlock через Deep Test."
+    ],
+    "unlock_hint": "Часть MTK открывается через da seccfg unlock, свежие ColorOS — через Deep Test + fastboot."
+  },
+  {
+    "id": "vivo",
+    "name": "Vivo / iQOO",
+    "short": "Vivo",
+    "accent": "#6366f1",
+    "chip_hint": "Funtouch / OriginOS • MTK",
+    "brom_combo": "Выключи → Vol+ + Vol− (на свежих V6 закрыт, нужен preloader + DA/loader).",
+    "fastboot_combo": "Vol+ + Power → меню Fastboot mode.",
+    "critical_partitions": ["nvram", "nvdata", "nvcfg", "protect1", "protect2", "proinfo", "seccfg", "survival", "persist"],
+    "notes": [
+      "Vivo очень жёстко режет fastboot unlock (обычно кастомные команды и закрытый загрузчик).",
+      "Обязательно проверяй версию чипа и наличие проверенного --auth/--loader перед записью разделов."
+    ],
+    "unlock_hint": "Официальный fastboot unlock чаще всего заблокирован; MTK — только при наличии рабочего bypass/DA."
+  },
+  {
+    "id": "samsung",
+    "name": "Samsung (MTK / ADB)",
+    "short": "Samsung",
+    "accent": "#3b82f6",
+    "chip_hint": "One UI • Download / MTK",
+    "brom_combo": "У большинства Samsung нет классического fastboot и BROM часто закрыт eFuse — проверяй модель (напр. бюджетные A-серии на MTK).",
+    "fastboot_combo": "Download Mode: зажми Vol+ + Vol− и подключи USB (не Fastboot!).",
+    "critical_partitions": ["nvram", "nvdata", "efs", "sec_efs", "param", "steady", "persistent"],
+    "notes": [
+      "КРИТИЧНО: бэкапь efs / sec_efs / nvram — потеря IMEI и сети почти необратима.",
+      "У Samsung вместо fastboot используется Download Mode (Odin/Heimdall); вкладка Fastboot в основном для AOSP/GSI или fastbootd."
+    ],
+    "unlock_hint": "Обычно через Developer Options → OEM Unlock → Download Mode (долгий Vol+)."
+  }
+]
