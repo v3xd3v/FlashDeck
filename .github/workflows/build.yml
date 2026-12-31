@@ -6,6 +6,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   build-linux:
     runs-on: ubuntu-latest
@@ -15,11 +18,16 @@ jobs:
         with:
           node-version: "22"
       - run: npm install
-      - run: npm run dist:deb
+      - run: npm run build && npx electron-builder --linux deb --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: flashdeck-linux-deb
           path: release/*.deb
+      - name: Attach .deb to Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.deb
 
   build-windows:
     runs-on: windows-latest
@@ -29,8 +37,13 @@ jobs:
         with:
           node-version: "22"
       - run: npm install
-      - run: npm run dist:win
+      - run: npm run build && npx electron-builder --win nsis portable --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: flashdeck-windows-exe
           path: release/*.exe
+      - name: Attach .exe to Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
