@@ -15,6 +15,9 @@ def _mtk_workdir() -> str:
     return str(workdir)
 
 
+_NO_BASE_FLAGS_CMDS = {"fs", "devices", "script", "multi"}
+
+
 def build_mtk_cmd(
     cfg: dict[str, Any],
     args: list[str],
@@ -26,18 +29,23 @@ def build_mtk_cmd(
             "mtkclient не найден. Укажи папку с mtk.py в Diagnostics / Settings."
         )
     cmd = [py, mtk_py]
-    if use_configured_files:
-        if cfg.get("loader_path") and Path(cfg["loader_path"]).is_file():
-            cmd.extend(["--loader", cfg["loader_path"]])
-        if cfg.get("preloader_path") and Path(cfg["preloader_path"]).is_file():
-            cmd.extend(["--preloader", cfg["preloader_path"]])
-        if cfg.get("auth_path") and Path(cfg["auth_path"]).is_file():
-            cmd.extend(["--auth", cfg["auth_path"]])
-        if cfg.get("cert_path") and Path(cfg["cert_path"]).is_file():
-            cmd.extend(["--cert", cfg["cert_path"]])
-        if cfg.get("mtk_debug"):
-            cmd.append("--debugmode")
     cmd.extend(args)
+
+    # IMPORTANT: mtkclient V2.1.4 attaches `parents=[base]` to every subcommand parser.
+    # Passing --preloader/--loader/--auth/--cert/--debugmode BEFORE the subcommand causes
+    # argparse subparser defaults (None/False) to silently overwrite them!
+    skip_flags = bool(args) and args[0] in _NO_BASE_FLAGS_CMDS
+    if use_configured_files and not skip_flags:
+        if cfg.get("loader_path") and Path(cfg["loader_path"]).is_file() and "--loader" not in args:
+            cmd.extend(["--loader", cfg["loader_path"]])
+        if cfg.get("preloader_path") and Path(cfg["preloader_path"]).is_file() and "--preloader" not in args:
+            cmd.extend(["--preloader", cfg["preloader_path"]])
+        if cfg.get("auth_path") and Path(cfg["auth_path"]).is_file() and "--auth" not in args:
+            cmd.extend(["--auth", cfg["auth_path"]])
+        if cfg.get("cert_path") and Path(cfg["cert_path"]).is_file() and "--cert" not in args:
+            cmd.extend(["--cert", cfg["cert_path"]])
+        if cfg.get("mtk_debug") and "--debugmode" not in args:
+            cmd.append("--debugmode")
     return cmd, _mtk_workdir()
 
 
@@ -62,6 +70,16 @@ GPT_RE_ALT = re.compile(
 # Disk geometry line in mtkclient printgpt:
 # Total disk size:0x0000001dcb019000, sectors:0x0000000001dcb019
 DISK_SIZE_RE = re.compile(r"Total disk size:\s*(0x[0-9a-fA-F]+),?\s*sectors:\s*(0x[0-9a-fA-F]+)", re.IGNORECASE)
+CPU_RE = re.compile(r"CPU:\s*([A-Za-z0-9_.\-/]+)", re.IGNORECASE)
+
+
+def parse_mtk_cpu_name(output: str) -> str:
+    m = CPU_RE.search(output)
+    if not m:
+        return ""
+    raw = m.group(1).strip().split("/")[0].strip()
+    raw = re.sub(r"[^A-Za-z0-9_.\-]+", "_", raw).strip("._-")
+    return raw[:32]
 
 
 def parse_mtk_storage_info(output: str) -> dict[str, Any]:

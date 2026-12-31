@@ -14,10 +14,12 @@ from pydantic import BaseModel, Field
 
 from adapters.adb import build_adb_cmd, get_adb_info, list_adb_packages
 from adapters.fastboot import build_fastboot_cmd, get_fastboot_vars, parse_fastboot_partitions
-from adapters.mtk import build_mtk_cmd, parse_mtk_gpt_output, parse_mtk_storage_info
+from adapters.mtk import build_mtk_cmd, parse_mtk_cpu_name, parse_mtk_gpt_output, parse_mtk_storage_info
+from adapters.spft import build_spft_scatter_cmd, build_spft_write_cmd
 from backups import delete_backup_file, hash_backup_file, list_backups, load_last_gpt, save_last_gpt
 from installer import get_setup_status, install_mtkclient, install_platform_tools
 from config import (
+    APP_DIR,
     get_brand,
     get_platform_info,
     load_brands,
@@ -27,17 +29,19 @@ from config import (
     resolve_adb,
     resolve_fastboot,
     resolve_mtk,
+    resolve_spft,
     save_config,
     save_custom_commands,
 )
 from devices import scan_all_devices
 from runner import CommandRunner, run_quick
 from scatter import parse_scatter_file
+from sparse import read_sparse_header, unsparse_image
 from udev_check import check_udev_permissions
 
 AUTH_TOKEN = os.environ.get("FLASHDECK_TOKEN", "").strip()
 
-app = FastAPI(title="FlashDeck Backend", version="0.1.0")
+app = FastAPI(title="FlashDeck Backend", version="0.1.1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -67,13 +71,21 @@ async def broadcast(event: dict[str, Any]) -> None:
         ws_clients.discard(ws)
 
 
+_last_mtk_cpu: str = ""
+_last_mtk_seen: bool = False
+
+
 async def device_poller() -> None:
-    global last_devices
+    global last_devices, _last_mtk_cpu, _last_mtk_seen
     while True:
         try:
             if not runner.active:
                 cfg = load_config()
                 devs = await scan_all_devices(cfg)
+                has_mtk = any(d.get("protocol") == "mtk" for d in devs)
+                if _last_mtk_seen and not has_mtk:
+                    _last_mtk_cpu = ""
+                _last_mtk_seen = has_mtk
                 if devs != last_devices:
                     last_devices = devs
                     await broadcast({"type": "devices", "devices": devs, "ts": time.time()})
@@ -144,6 +156,7 @@ class QuickActionRequest(BaseModel):
     action: str
     protocol: str = "auto"
     brand_id: str = "generic"
+    device_name: str | None = None
     serial: str | None = None
     auto_backup: bool = True
     auto_reset: bool = False
@@ -152,9 +165,15 @@ class QuickActionRequest(BaseModel):
 
 class PartitionOpRequest(BaseModel):
     protocol: str = "mtk"  # mtk | fastboot
-    op: str  # read | write | erase | backup_critical
+    engine: str = "mtkclient"  # mtkclient | spft
+    op: str  # read | write | erase | backup_critical | scatter_download
     partitions: list[str] = Field(default_factory=list)
     file_path: str | None = None
+    scatter_path: str | None = None
+    chip_name: str | None = None
+    storage_type: str | None = None
+    file_overrides: dict[str, str] | None = None
+    device_name: str | None = None
     output_dir: str | None = None
     serial: str | None = None
     brand_id: str = "generic"
@@ -270,18 +289,179 @@ async def job_cancel() -> dict[str, Any]:
     return {"ok": cancelled}
 
 
-def _backup_session_dir(cfg: dict[str, Any], brand_id: str) -> Path:
+def _sanitize_device_label(raw: str | None) -> str:
+    if not raw:
+        return ""
+    s = raw.strip()
+    low = s.lower()
+    if (
+        not s
+        or low.startswith("mediatek ")
+        or low.startswith("fastboot")
+        or low.startswith("oppo/realme mtk")
+        or low.startswith("lg mtk")
+        or low.startswith("sony mtk")
+        or low in {"unknown", "generic", "device"}
+    ):
+        return ""
+    import re
+
+    clean = re.sub(r"[^A-Za-z0-9._\-]+", "_", s).strip("._-")
+    return clean[:48]
+
+
+def _backup_session_dir(
+    cfg: dict[str, Any],
+    brand_id: str,
+    device_name: str | None = None,
+) -> Path:
     base = Path(cfg.get("backup_dir") or (Path.home() / "FlashDeckBackups"))
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-    folder = base / f"{brand_id}_{stamp}"
+    prefix = _sanitize_device_label(device_name) or _sanitize_device_label(brand_id) or "device"
+    folder = base / f"{prefix}_{stamp}"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+async def _rename_backup_dir_by_cpu(bdir: Path, brand_id: str, output: str) -> Path:
+    """If backup folder used generic brand prefix, rename it with the real MTK CPU name."""
+    global _last_mtk_cpu
+    detected = parse_mtk_cpu_name(output)
+    if detected:
+        _last_mtk_cpu = detected
+    cpu = detected or _last_mtk_cpu
+    if not bdir.is_dir():
+        return bdir
+    # Clean up empty backup folder created by failed/cancelled reads
+    try:
+        if not any(bdir.iterdir()):
+            bdir.rmdir()
+            return bdir
+    except OSError:
+        pass
+    if not cpu:
+        return bdir
+    name = bdir.name
+    # Preserve trailing _YYYYMMDD_HHMMSS
+    prefix_check = _sanitize_device_label(brand_id) or "generic"
+    if not (name.startswith(f"{prefix_check}_") or name.startswith("device_")):
+        return bdir
+    suffix = name[len(prefix_check) :] if name.startswith(f"{prefix_check}_") else name[len("device") :]
+    target = bdir.parent / f"{cpu}{suffix}"
+    if target == bdir or target.exists():
+        return bdir
+    try:
+        bdir.rename(target)
+        await broadcast(
+            {
+                "type": "log",
+                "level": "info",
+                "text": f"[BACKUP] Папка переименована по устройству: {target.name}",
+                "ts": time.time(),
+            }
+        )
+        return target
+    except OSError:
+        return bdir
 
 
 def _build_mtk_read_args(partitions: list[str], out_dir: Path) -> list[str]:
     clean = [p.strip() for p in partitions if p.strip()]
     files = [str(out_dir / f"{p}.img") for p in clean]
     return ["r", ",".join(clean), ",".join(files)]
+
+
+def _fmt_mb(size_bytes: int) -> str:
+    return f"{size_bytes / (1024 * 1024):.1f} МБ"
+
+
+async def _prepare_mtk_write_args(args: list[str]) -> tuple[list[str], list[Path]]:
+    """Unpack Android sparse images before calling `mtk.py w`, returning (new_args, temp_files)."""
+    if len(args) < 3 or args[0] != "w":
+        return args, []
+
+    raw_files = [f.strip() for f in args[2].split(",")]
+    resolved_files: list[str] = []
+    temp_files: list[Path] = []
+    tmp_dir = APP_DIR / "sparse_tmp"
+
+    for fstr in raw_files:
+        hdr = read_sparse_header(fstr)
+        if not hdr:
+            resolved_files.append(fstr)
+            continue
+
+        src = Path(fstr)
+        dst = tmp_dir / f"{src.stem}_{uuid.uuid4().hex[:8]}_raw.img"
+        await broadcast(
+            {
+                "type": "log",
+                "level": "info",
+                "text": (
+                    f"[SPARSE] Обнаружен Android sparse image: {src.name} "
+                    f"({_fmt_mb(hdr['file_size'])} → {_fmt_mb(hdr['raw_size'])} raw, "
+                    f"{hdr['total_chunks']} чанков). Распаковываю..."
+                ),
+                "ts": time.time(),
+            }
+        )
+        t0 = time.monotonic()
+        await asyncio.to_thread(unsparse_image, src, dst)
+        dt_sec = time.monotonic() - t0
+        temp_files.append(dst)
+        resolved_files.append(str(dst))
+        await broadcast(
+            {
+                "type": "log",
+                "level": "info",
+                "text": f"[SPARSE] Готово: {src.name} распакован за {dt_sec:.1f}s.",
+                "ts": time.time(),
+            }
+        )
+
+    new_args = list(args)
+    new_args[2] = ",".join(resolved_files)
+    return new_args, temp_files
+
+
+def _cleanup_temp_files(temp_files: list[Path]) -> None:
+    for p in temp_files:
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+async def _run_mtk_with_sparse(
+    cfg: dict[str, Any],
+    title: str,
+    args: list[str],
+    auto_reset: bool = False,
+) -> None:
+    temp_files: list[Path] = []
+    try:
+        prepared_args, temp_files = await _prepare_mtk_write_args(args)
+        cmd, cwd = build_mtk_cmd(cfg, prepared_args)
+        res = await runner.run(title, cmd, broadcast, cwd=cwd)
+        await _maybe_auto_reset(cfg, auto_reset, bool(res.get("ok")))
+    except Exception as exc:
+        await broadcast({"type": "log", "level": "error", "text": f"[SPARSE] {exc}", "ts": time.time()})
+        await broadcast(
+            {
+                "type": "job_end",
+                "title": title,
+                "ok": False,
+                "raw_ok": False,
+                "soft_error": False,
+                "warnings": [],
+                "returncode": -1,
+                "duration_sec": 0.0,
+                "cancelled": False,
+                "ts": time.time(),
+            }
+        )
+    finally:
+        _cleanup_temp_files(temp_files)
 
 
 def _render_args(template_args: list[str], params: dict[str, str]) -> list[str]:
@@ -322,10 +502,13 @@ async def run_command(req: RunCommandRequest) -> dict[str, Any]:
             cmd = build_fastboot_cmd(cfg, raw_args, req.serial)
         else:
             cmd, cwd = build_mtk_cmd(cfg, raw_args)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    asyncio.create_task(runner.run(title, cmd, broadcast, cwd=cwd))
+    if protocol == "mtk" and raw_args and raw_args[0] == "w" and len(raw_args) >= 3:
+        asyncio.create_task(_run_mtk_with_sparse(cfg, title, raw_args, auto_reset=False))
+    else:
+        asyncio.create_task(runner.run(title, cmd, broadcast, cwd=cwd))
     return {"started": True, "title": title, "command": " ".join(cmd)}
 
 
@@ -361,7 +544,7 @@ async def quick_action(req: QuickActionRequest) -> dict[str, Any]:
 
     async def run_mtk_with_optional_backup(main_title: str, main_args: list[str], do_backup: bool) -> None:
         if do_backup:
-            bdir = _backup_session_dir(cfg, req.brand_id)
+            bdir = _backup_session_dir(cfg, req.brand_id, req.device_name)
             part_list = brand.get("critical_partitions", ["nvram", "nvdata", "proinfo", "seccfg"])
             parts = ",".join(part_list)
             await broadcast(
@@ -374,7 +557,15 @@ async def quick_action(req: QuickActionRequest) -> dict[str, Any]:
             )
             try:
                 bcmd, bcwd = build_mtk_cmd(cfg, _build_mtk_read_args(part_list, bdir))
-                res = await runner.run(f"Auto-backup ({brand['short']})", bcmd, broadcast, cwd=bcwd)
+                res = await runner.run(
+                    f"Auto-backup ({brand['short']})",
+                    bcmd,
+                    broadcast,
+                    cwd=bcwd,
+                    collect_output=True,
+                )
+                if not _sanitize_device_label(req.device_name):
+                    await _rename_backup_dir_by_cpu(bdir, req.brand_id, str(res.get("output") or ""))
                 if not res.get("ok"):
                     await broadcast(
                         {
@@ -431,11 +622,25 @@ async def quick_action(req: QuickActionRequest) -> dict[str, Any]:
             return {"started": True}
 
         if action == "backup_critical":
-            bdir = _backup_session_dir(cfg, req.brand_id)
+            if runner.status()["running"]:
+                raise HTTPException(status_code=409, detail="Уже выполняется другая задача. Дождись или нажми Stop.")
+            bdir = _backup_session_dir(cfg, req.brand_id, req.device_name)
             part_list = brand.get("critical_partitions", ["nvram", "nvdata", "proinfo", "seccfg"])
-            asyncio.create_task(
-                run_mtk_job(f"Backup critical ({brand['short']})", _build_mtk_read_args(part_list, bdir))
-            )
+
+            async def _run_crit() -> None:
+                cmd, cwd = build_mtk_cmd(cfg, _build_mtk_read_args(part_list, bdir))
+                res = await runner.run(
+                    f"Backup critical ({brand['short']})",
+                    cmd,
+                    broadcast,
+                    cwd=cwd,
+                    collect_output=True,
+                )
+                if not _sanitize_device_label(req.device_name):
+                    await _rename_backup_dir_by_cpu(bdir, req.brand_id, str(res.get("output") or ""))
+                await _maybe_auto_reset(cfg, req.auto_reset, bool(res.get("ok")))
+
+            asyncio.create_task(_run_crit())
             return {"started": True, "backup_dir": str(bdir)}
 
         if action == "mtk_target_config":
@@ -443,7 +648,9 @@ async def quick_action(req: QuickActionRequest) -> dict[str, Any]:
             return {"started": True}
 
         if action == "mtk_dump_preloader":
-            bdir = _backup_session_dir(cfg, req.brand_id)
+            if runner.status()["running"]:
+                raise HTTPException(status_code=409, detail="Уже выполняется другая задача. Дождись или нажми Stop.")
+            bdir = _backup_session_dir(cfg, req.brand_id, req.device_name)
             mode = req.preloader_mode or "auto"
             if mode == "auto":
                 last = load_last_gpt()
@@ -467,7 +674,15 @@ async def quick_action(req: QuickActionRequest) -> dict[str, Any]:
                 out_file = bdir / "preloader.bin"
                 args = ["dumppreloader", f"--filename={out_file}"]
                 title = "MTK Dump Preloader"
-            asyncio.create_task(run_mtk_job(title, args))
+
+            async def _run_pl() -> None:
+                cmd, cwd = build_mtk_cmd(cfg, args)
+                res = await runner.run(title, cmd, broadcast, cwd=cwd, collect_output=True)
+                if not _sanitize_device_label(req.device_name):
+                    await _rename_backup_dir_by_cpu(bdir, req.brand_id, str(res.get("output") or ""))
+                await _maybe_auto_reset(cfg, req.auto_reset, bool(res.get("ok")))
+
+            asyncio.create_task(_run_pl())
             return {"started": True, "backup_dir": str(bdir), "mode": mode, "file": str(out_file)}
 
         if action == "reboot_system":
@@ -517,7 +732,7 @@ async def quick_action(req: QuickActionRequest) -> dict[str, Any]:
             asyncio.create_task(runner.run("Fastboot Wipe (-w)", cmd, broadcast))
             return {"started": True}
 
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     raise HTTPException(status_code=400, detail=f"Unknown action: {action}")
@@ -550,6 +765,10 @@ async def read_partitions(
             raise HTTPException(status_code=400, detail=str(exc))
         res = await runner.run("MTK Read GPT Table", cmd, broadcast, cwd=cwd, collect_output=True)
         raw_out = res.get("output", "")
+        cpu_found = parse_mtk_cpu_name(raw_out)
+        if cpu_found:
+            global _last_mtk_cpu
+            _last_mtk_cpu = cpu_found
         parts = parse_mtk_gpt_output(raw_out)
         geo = parse_mtk_storage_info(raw_out)
         if parts:
@@ -592,25 +811,93 @@ async def partition_operation(req: PartitionOpRequest) -> dict[str, Any]:
         await _maybe_auto_reset(cfg, req.auto_reset, bool(res.get("ok")))
 
     try:
+        if req.protocol == "mtk" and req.engine == "spft":
+            async def run_spft(title: str, cmd: list[str], cwd: str, env_extra: dict[str, str], tmp_xml: Path | None) -> None:
+                try:
+                    await runner.run(title, cmd, broadcast, cwd=cwd, env_extra=env_extra)
+                except Exception as exc:
+                    await broadcast({"type": "log", "level": "error", "text": f"[SPFT] {exc}", "ts": time.time()})
+                finally:
+                    if tmp_xml is not None:
+                        _cleanup_temp_files([tmp_xml])
+
+            if req.op == "write":
+                if len(req.partitions) != 1 or not req.file_path:
+                    raise HTTPException(status_code=400, detail="Для записи выбери 1 раздел и файл образа.")
+                cmd, cwd, env, tmp_xml = build_spft_write_cmd(
+                    cfg,
+                    req.partitions[0],
+                    req.file_path,
+                    chip_name=req.chip_name,
+                    storage_type=req.storage_type,
+                    auto_reset=req.auto_reset,
+                )
+                asyncio.create_task(run_spft(f"SPFT Write {req.partitions[0]}", cmd, cwd, env, tmp_xml))
+                return {"started": True}
+
+            if req.op == "scatter_download":
+                if not req.scatter_path:
+                    raise HTTPException(status_code=400, detail="Сначала открой scatter-файл.")
+                cmd, cwd, env, tmp_xml = build_spft_scatter_cmd(
+                    cfg,
+                    req.scatter_path,
+                    partitions=req.partitions or None,
+                    auto_reset=req.auto_reset,
+                    file_overrides=req.file_overrides,
+                )
+                label = (
+                    f"SPFT Download ({', '.join(req.partitions[:3])})"
+                    if req.partitions
+                    else "SPFT Download Only (scatter)"
+                )
+                asyncio.create_task(run_spft(label, cmd, cwd, env, tmp_xml))
+                return {"started": True}
+
+            raise HTTPException(
+                status_code=400,
+                detail="В режиме SP Flash Tool доступна только прошивка (Write / Scatter Download). Чтение GPT и Erase — в mtkclient.",
+            )
+
         if req.protocol == "mtk":
             if req.op == "read":
                 if not req.partitions:
                     raise HTTPException(status_code=400, detail="Выбери хотя бы один раздел.")
-                out_dir = Path(req.output_dir) if req.output_dir else _backup_session_dir(cfg, req.brand_id)
-                out_dir.mkdir(parents=True, exist_ok=True)
-                asyncio.create_task(
-                    run_part_mtk(
-                        f"MTK Read ({', '.join(req.partitions[:3])})",
-                        _build_mtk_read_args(req.partitions, out_dir),
-                    )
+                if runner.status()["running"]:
+                    raise HTTPException(status_code=409, detail="Уже выполняется другая задача. Дождись или нажми Stop.")
+                is_custom_dir = bool(req.output_dir)
+                out_dir = (
+                    Path(req.output_dir)
+                    if req.output_dir
+                    else _backup_session_dir(cfg, req.brand_id, req.device_name)
                 )
+                out_dir.mkdir(parents=True, exist_ok=True)
+
+                async def _run_read() -> None:
+                    cmd, cwd = build_mtk_cmd(cfg, _build_mtk_read_args(req.partitions, out_dir))
+                    res = await runner.run(
+                        f"MTK Read ({', '.join(req.partitions[:3])})",
+                        cmd,
+                        broadcast,
+                        cwd=cwd,
+                        collect_output=True,
+                    )
+                    if not is_custom_dir and not _sanitize_device_label(req.device_name):
+                        await _rename_backup_dir_by_cpu(out_dir, req.brand_id, str(res.get("output") or ""))
+                    await _maybe_auto_reset(cfg, req.auto_reset, bool(res.get("ok")))
+
+                asyncio.create_task(_run_read())
                 return {"started": True, "output_dir": str(out_dir)}
 
             if req.op == "write":
                 if len(req.partitions) != 1 or not req.file_path:
                     raise HTTPException(status_code=400, detail="Для записи выбери 1 раздел и файл образа.")
                 asyncio.create_task(
-                    run_part_mtk(f"MTK Write {req.partitions[0]}", ["w", req.partitions[0], req.file_path])
+                    _run_mtk_with_sparse(
+                        cfg,
+                        f"MTK Write {req.partitions[0]}",
+                        ["w", req.partitions[0], req.file_path],
+                        auto_reset=req.auto_reset,
+                    )
                 )
                 return {"started": True}
 
@@ -638,7 +925,7 @@ async def partition_operation(req: PartitionOpRequest) -> dict[str, Any]:
                 cmd = build_fastboot_cmd(cfg, ["erase", req.partitions[0]], req.serial)
                 asyncio.create_task(runner.run(f"Fastboot Erase {req.partitions[0]}", cmd, broadcast))
                 return {"started": True}
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     raise HTTPException(status_code=400, detail=f"Unsupported partition op: {req.protocol}/{req.op}")
@@ -656,10 +943,17 @@ async def parse_scatter(req: ScatterRequest) -> dict[str, Any]:
 
 
 @app.get("/api/backups", dependencies=[Depends(require_token)])
-async def get_backups(brand_id: str = Query("generic")) -> dict[str, Any]:
+async def get_backups(
+    brand_id: str = Query("generic"),
+    compare_gpt: bool = Query(True),
+) -> dict[str, Any]:
     cfg = load_config()
     brand = get_brand(brand_id)
-    return list_backups(cfg.get("backup_dir", ""), brand.get("critical_partitions", []))
+    return list_backups(
+        cfg.get("backup_dir", ""),
+        brand.get("critical_partitions", []),
+        compare_gpt=compare_gpt,
+    )
 
 
 @app.get("/api/backups/hash", dependencies=[Depends(require_token)])
@@ -758,6 +1052,7 @@ async def diagnostics() -> dict[str, Any]:
     adb = resolve_adb(cfg)
     fb = resolve_fastboot(cfg)
     mtk_py, mtk_script = resolve_mtk(cfg)
+    spft_exe, spft_dir, spft_da = resolve_spft(cfg)
 
     adb_ver = ""
     if adb:
@@ -790,6 +1085,13 @@ async def diagnostics() -> dict[str, Any]:
             "ok": bool(mtk_py and mtk_script),
             "detail": f"{mtk_script} (python: {mtk_py})" if mtk_script else "mtk.py не найден",
             "fix": "Укажи папку с mtkclient в настройках ниже (рекомендуется с собственным venv).",
+        },
+        {
+            "id": "spft",
+            "title": "SP Flash Tool (CLI Download Only)",
+            "ok": bool(spft_exe and spft_da),
+            "detail": f"{spft_exe} (DA: {spft_da or 'не найден'})" if spft_exe else "flash_tool не найден",
+            "fix": "Укажи папку SP_Flash_Tool в настройках ниже (для прошивки sparse и старых MTK).",
         },
     ]
 

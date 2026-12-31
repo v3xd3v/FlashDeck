@@ -46,6 +46,9 @@ type Tab = "dashboard" | "partitions" | "backups" | "packages" | "commands" | "d
 
 const DEFAULT_CONFIG: AppConfig = {
   mtkclient_path: "",
+  spft_path: "",
+  spft_da_path: "",
+  mtk_engine: "mtkclient",
   adb_path: "",
   fastboot_path: "",
   backup_dir: "",
@@ -660,6 +663,8 @@ export default function App() {
                 device={activeDevice}
                 busy={Boolean(activeJob)}
                 autoReset={config.auto_reset_after_mtk}
+                mtkEngine={config.mtk_engine || "mtkclient"}
+                onMtkEngineChange={(engine) => handleConfigChange({ mtk_engine: engine })}
                 partitions={partitions}
                 gptMeta={gptMeta}
                 setPartitions={setPartitions}

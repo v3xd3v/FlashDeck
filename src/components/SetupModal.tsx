@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Check, Copy, Download, ExternalLink, RefreshCw } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, FolderOpen, RefreshCw } from "lucide-react";
 import { api } from "../api";
 import type { SetupItem, SetupProgressEvent, SetupStatus } from "../types";
 
@@ -25,6 +25,32 @@ export const SetupModal: React.FC<SetupModalProps> = ({
 
   if (!open || !status) return null;
 
+  const handleSavePath = async (item: SetupItem, dirPath: string) => {
+    if (!item.config_key || !dirPath) return;
+    try {
+      await api.saveConfig({ [item.config_key]: dirPath });
+      onToast(`Путь сохранён: ${dirPath}`);
+      await onRecheck();
+    } catch (e: unknown) {
+      onToast(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
+
+  const handlePickDir = async (item: SetupItem) => {
+    const dir = window.flashdeck?.pickDirectory
+      ? await window.flashdeck.pickDirectory({ title: `Выбрать папку: ${item.title}` })
+      : window.prompt(`Путь к папке (${item.title}):`);
+    if (dir) await handleSavePath(item, dir);
+  };
+
+  const handleOpenExternal = async (url: string) => {
+    if (window.flashdeck?.openExternal) {
+      await window.flashdeck.openExternal(url);
+    } else {
+      window.open(url, "_blank");
+    }
+  };
+
   const handleAction = async (item: SetupItem) => {
     if (item.auto_install) {
       try {
@@ -32,6 +58,14 @@ export const SetupModal: React.FC<SetupModalProps> = ({
       } catch (e: unknown) {
         onToast(e instanceof Error ? e.message : String(e), "error");
       }
+      return;
+    }
+    if (item.detected_path && item.config_key) {
+      await handleSavePath(item, item.detected_path);
+      return;
+    }
+    if (item.pick_dir && item.config_key) {
+      await handlePickDir(item);
       return;
     }
     if (item.install_cmd) {
@@ -46,11 +80,7 @@ export const SetupModal: React.FC<SetupModalProps> = ({
       return;
     }
     if (item.external_url) {
-      if (window.flashdeck?.openExternal) {
-        await window.flashdeck.openExternal(item.external_url);
-      } else {
-        window.open(item.external_url, "_blank");
-      }
+      await handleOpenExternal(item.external_url);
     }
   };
 
@@ -91,37 +121,61 @@ export const SetupModal: React.FC<SetupModalProps> = ({
                     </div>
                   </div>
 
-                  {item.ok ? (
+                  {item.ok && item.detected_path && item.config_key ? (
+                    <button
+                      onClick={() => handleAction(item)}
+                      className="btn shrink-0"
+                    >
+                      {item.action_label || "Сохранить путь"}
+                    </button>
+                  ) : item.ok ? (
                     <span className="text-[11px] text-zinc-400 shrink-0">OK</span>
                   ) : (
-                    <button
-                      disabled={running}
-                      onClick={() => handleAction(item)}
-                      className={item.auto_install ? "btn-primary shrink-0" : "btn shrink-0"}
-                    >
-                      {running ? (
-                        "Установка…"
-                      ) : item.auto_install ? (
-                        <>
-                          <Download className="w-3.5 h-3.5" />
-                          {item.action_label}
-                        </>
-                      ) : item.install_cmd ? (
-                        <>
-                          {copiedId === item.id ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          {copiedId === item.id ? "Скопировано" : item.action_label}
-                        </>
-                      ) : (
-                        <>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                      <button
+                        disabled={running}
+                        onClick={() => handleAction(item)}
+                        className={item.auto_install ? "btn-primary shrink-0" : "btn shrink-0"}
+                      >
+                        {running ? (
+                          "Установка…"
+                        ) : item.auto_install ? (
+                          <>
+                            <Download className="w-3.5 h-3.5" />
+                            {item.action_label}
+                          </>
+                        ) : item.pick_dir ? (
+                          <>
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            {item.action_label}
+                          </>
+                        ) : item.install_cmd ? (
+                          <>
+                            {copiedId === item.id ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedId === item.id ? "Скопировано" : item.action_label}
+                          </>
+                        ) : (
+                          <>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            {item.action_label}
+                          </>
+                        )}
+                      </button>
+                      {item.pick_dir && item.external_url && (
+                        <button
+                          onClick={() => handleOpenExternal(item.external_url!)}
+                          className="btn-subtle shrink-0"
+                          title={item.download_label || "Скачать"}
+                        >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          {item.action_label}
-                        </>
+                          {item.download_label || "Скачать"}
+                        </button>
                       )}
-                    </button>
+                    </div>
                   )}
                 </div>
 

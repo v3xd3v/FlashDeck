@@ -12,7 +12,6 @@ MTK_USB_IDS: dict[tuple[str, str], dict[str, str]] = {
     ("0e8d", "0003"): {"label": "MediaTek BROM (BootROM)", "mode": "mtk_brom"},
     ("0e8d", "2000"): {"label": "MediaTek Preloader", "mode": "mtk_preloader"},
     ("0e8d", "2001"): {"label": "MediaTek Preloader", "mode": "mtk_preloader"},
-    ("0e8d", "201d"): {"label": "MediaTek Preloader", "mode": "mtk_preloader"},
     ("0e8d", "20ff"): {"label": "MediaTek Preloader", "mode": "mtk_preloader"},
     ("0e8d", "3000"): {"label": "MediaTek Preloader", "mode": "mtk_preloader"},
     ("0e8d", "6000"): {"label": "MediaTek Preloader (VCOM)", "mode": "mtk_preloader"},

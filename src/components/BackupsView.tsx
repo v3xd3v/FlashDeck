@@ -20,11 +20,12 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [openFolder, setOpenFolder] = useState<string>("");
   const [hashes, setHashes] = useState<Record<string, string>>({});
+  const [compareGpt, setCompareGpt] = useState(true);
 
-  const load = async () => {
+  const load = async (withGpt = compareGpt) => {
     setLoading(true);
     try {
-      const res = await api.getBackups(brand.id);
+      const res = await api.getBackups(brand.id, withGpt);
       setData(res);
       if (!openFolder && res.folders.length > 0) {
         setOpenFolder(res.folders[0].name);
@@ -37,8 +38,8 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
   };
 
   useEffect(() => {
-    load();
-  }, [brand.id]);
+    load(compareGpt);
+  }, [brand.id, compareGpt]);
 
   const currentFolder = data?.folders.find((f) => f.name === openFolder) || data?.folders[0] || null;
 
@@ -111,7 +112,16 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
             {data?.backup_dir || "—"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer select-none mr-1">
+            <input
+              type="checkbox"
+              checked={compareGpt}
+              onChange={(e) => setCompareGpt(e.target.checked)}
+              className="accent-zinc-200"
+            />
+            <span>Сверять с GPT</span>
+          </label>
           {data?.backup_dir && (
             <button
               onClick={() => window.flashdeck?.openPath(data.backup_dir)}
@@ -121,7 +131,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
               Открыть папку
             </button>
           )}
-          <button onClick={load} disabled={loading} className="btn">
+          <button onClick={() => load()} disabled={loading} className="btn">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Обновить
           </button>
@@ -189,9 +199,11 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs text-zinc-100 truncate">{f.name}</span>
-                    {bad > 0 && (
+                    {bad > 0 ? (
                       <span className="text-[10px] text-red-400 shrink-0">{bad} битых</span>
-                    )}
+                    ) : compareGpt && data.has_gpt && f.file_count > 0 && f.gpt_matched === false ? (
+                      <span className="text-[10px] text-zinc-500 shrink-0">другая GPT</span>
+                    ) : null}
                   </div>
                   <div className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
                     {f.file_count} файлов · {formatBytes(f.total_bytes)}

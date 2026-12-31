@@ -120,6 +120,8 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {[
             { key: "mtkclient_path" as const, label: "Папка mtkclient", dir: true },
+            { key: "spft_path" as const, label: "Папка SP Flash Tool", dir: true },
+            { key: "spft_da_path" as const, label: "SPFT Download Agent (DA)", dir: false },
             { key: "backup_dir" as const, label: "Папка бэкапов", dir: true },
             { key: "loader_path" as const, label: "Loader (--loader)", dir: false },
             { key: "preloader_path" as const, label: "Preloader (--preloader)", dir: false },

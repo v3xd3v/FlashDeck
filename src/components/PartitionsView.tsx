@@ -8,6 +8,8 @@ interface PartitionsViewProps {
   device: DeviceInfo | null;
   busy: boolean;
   autoReset: boolean;
+  mtkEngine: "mtkclient" | "spft";
+  onMtkEngineChange: (engine: "mtkclient" | "spft") => void;
   partitions: PartitionEntry[];
   gptMeta: GptMeta | null;
   setPartitions: (parts: PartitionEntry[]) => void;
@@ -21,6 +23,8 @@ export const PartitionsView: React.FC<PartitionsViewProps> = ({
   device,
   busy,
   autoReset,
+  mtkEngine,
+  onMtkEngineChange,
   partitions,
   gptMeta,
   setPartitions,
@@ -198,6 +202,7 @@ export const PartitionsView: React.FC<PartitionsViewProps> = ({
         partitions: names,
         output_dir: dir || undefined,
         brand_id: brand.id,
+        device_name: scatterMeta?.platform || (device?.protocol !== "mtk" ? device?.label : undefined),
         auto_reset: autoReset,
       });
       onToast(`Чтение запущено: ${res.output_dir}`);
@@ -208,32 +213,104 @@ export const PartitionsView: React.FC<PartitionsViewProps> = ({
 
   const confirmAndFlash = async (name: string, file: string) => {
     const isCrit = criticalSet.has(name.toLowerCase());
+    const useSpftScatter = proto === "mtk" && mtkEngine === "spft" && Boolean(scatterMeta?.source);
+    const engineLabel = proto === "mtk" ? (mtkEngine === "spft" ? "SP Flash Tool" : "mtkclient") : "Fastboot";
     const ok = await onConfirm({
       title: `Прошивка раздела ${name}`,
-      summary: `Файл будет записан напрямую в раздел ${name} через ${proto.toUpperCase()}.`,
+      summary: `Файл будет записан напрямую в раздел ${name} через ${engineLabel}.`,
       effects: [
         "Старое содержимое раздела будет полностью перезаписано.",
+        ...(useSpftScatter
+          ? [
+              "Используется режим Download Only по открытому scatter (надёжнее download-withoutScatter на Linux).",
+              ...(name.toLowerCase() !== "preloader"
+                ? ["Подсказка: в BROM-режиме SPFT может потребовать preloader (ошибка 5054)."]
+                : []),
+            ]
+          : proto === "mtk" && mtkEngine === "spft"
+          ? ["SP Flash Tool нативно распакует sparse-образ (download-withoutScatter)."]
+          : []),
         ...(isCrit
           ? [`ВНИМАНИЕ: ${name} — критичный раздел! Ошибочный образ может убить IMEI или превратить телефон в кирпич.`]
           : []),
         "Не отключай USB-кабель во время записи.",
       ],
-      detail: `${file}\n→ ${name} (${proto})`,
+      detail: `${file}\n→ ${name} (${engineLabel})`,
       confirmLabel: "Прошить",
       severity: "danger",
     });
     if (!ok) return;
     try {
+      if (useSpftScatter && scatterMeta?.source) {
+        await api.partitionOp({
+          protocol: "mtk",
+          engine: "spft",
+          op: "scatter_download",
+          partitions: [name],
+          scatter_path: scatterMeta.source,
+          file_overrides: { [name]: file },
+          brand_id: brand.id,
+          auto_reset: autoReset,
+        });
+      } else {
+        await api.partitionOp({
+          protocol: proto,
+          engine: proto === "mtk" ? mtkEngine : undefined,
+          op: "write",
+          partitions: [name],
+          file_path: file,
+          chip_name: scatterMeta?.platform || undefined,
+          storage_type: scatterMeta?.storage || gptMeta?.storage_type || undefined,
+          serial: device?.protocol === proto ? device.serial : undefined,
+          brand_id: brand.id,
+          auto_reset: autoReset,
+        });
+      }
+      onToast(`Запись ${name} (${engineLabel}) запущена`);
+    } catch (e: unknown) {
+      onToast(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
+
+  const confirmAndScatterSpft = async () => {
+    if (!scatterMeta?.source) return;
+    const chosen = Array.from(selected);
+    const missingPreloader =
+      chosen.length > 0 && !chosen.some((n) => n.toLowerCase() === "preloader");
+    const ok = await onConfirm({
+      title: "SP Flash Tool — Download Only",
+      summary:
+        chosen.length > 0
+          ? `Будут прошиты выбранные разделы (${chosen.length}) по scatter-файлу.`
+          : "Будут прошиты все разделы с файлами из scatter-файла (строго Download Only).",
+      effects: [
+        "Режим строго Download Only — без Format All (NVRAM/IMEI не трогаются).",
+        "SP Flash Tool сам распакует sparse-образы (system/cache/userdata).",
+        ...(missingPreloader
+          ? [
+              "Подсказка: preloader не выбран — в BROM-режиме SPFT может выдать ошибку 5054 (нет EMI/DRAM). Если вылетит 5054, отметь preloader (только от родной прошивки!).",
+            ]
+          : []),
+        "Не отключай USB-кабель во время прошивки.",
+      ],
+      detail:
+        `${scatterMeta.source}\n` +
+        (chosen.length > 0 ? `Разделы: ${chosen.join(", ")}` : "Все включённые разделы scatter"),
+      confirmLabel: "Прошить (SPFT)",
+      severity: "danger",
+    });
+    if (!ok) return;
+    try {
       await api.partitionOp({
-        protocol: proto,
-        op: "write",
-        partitions: [name],
-        file_path: file,
-        serial: device?.protocol === proto ? device.serial : undefined,
+        protocol: "mtk",
+        engine: "spft",
+        op: "scatter_download",
+        partitions: chosen,
+        scatter_path: scatterMeta.source,
         brand_id: brand.id,
         auto_reset: autoReset,
       });
-      onToast(`Запись ${name} запущена`);
+      onToast("SP Flash Tool (Download Only) запущен");
     } catch (e: unknown) {
       onToast(e instanceof Error ? e.message : String(e), "error");
     }
@@ -323,6 +400,24 @@ export const PartitionsView: React.FC<PartitionsViewProps> = ({
               </button>
             ))}
           </div>
+          {proto === "mtk" && (
+            <div
+              className="inline-flex items-center rounded-md border border-line bg-bg-subtle p-0.5"
+              title="Движок прошивки MTK: mtkclient или SP Flash Tool (Download Only)"
+            >
+              {(["mtkclient", "spft"] as const).map((eng) => (
+                <button
+                  key={eng}
+                  onClick={() => onMtkEngineChange(eng)}
+                  className={`px-2.5 py-1 rounded-[5px] text-xs font-medium transition ${
+                    mtkEngine === eng ? "bg-bg-elevated text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  {eng === "mtkclient" ? "mtkclient" : "SPFT"}
+                </button>
+              ))}
+            </div>
+          )}
           <button onClick={handleReadTable} disabled={loading || busy} className="btn-primary">
             {loading ? "Чтение…" : proto === "mtk" ? "Считать GPT" : "Считать разделы"}
           </button>
@@ -330,6 +425,11 @@ export const PartitionsView: React.FC<PartitionsViewProps> = ({
             <FileSpreadsheet className="w-3.5 h-3.5 text-zinc-400" />
             Scatter
           </button>
+          {proto === "mtk" && mtkEngine === "spft" && scatterMeta && (
+            <button onClick={confirmAndScatterSpft} disabled={busy} className="btn-primary">
+              Прошить SPFT{selected.size > 0 ? ` (${selected.size})` : " (scatter)"}
+            </button>
+          )}
           {partitions.length > 0 && (
             <button onClick={() => handleExport("json")} className="btn-subtle" title="Экспорт в JSON">
               <Download className="w-3.5 h-3.5" />

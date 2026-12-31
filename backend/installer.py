@@ -12,7 +12,16 @@ import zipfile
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from config import APP_DIR, ensure_app_dir, load_config, resolve_adb, resolve_fastboot, resolve_mtk, save_config
+from config import (
+    APP_DIR,
+    ensure_app_dir,
+    load_config,
+    resolve_adb,
+    resolve_fastboot,
+    resolve_mtk,
+    resolve_spft,
+    save_config,
+)
 from udev_check import check_udev_permissions
 
 EmitFn = Callable[[dict[str, Any]], Awaitable[None]]
@@ -23,6 +32,7 @@ PLATFORM_TOOLS_URLS = {
 }
 MTKCLIENT_ZIP_URL = "https://github.com/bkerler/mtkclient/archive/refs/heads/main.zip"
 USBDK_RELEASES_URL = "https://github.com/daynix/UsbDk/releases/latest"
+SPFT_DOWNLOAD_URL = "https://spflashtool.com/download/"
 
 
 def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
@@ -82,6 +92,37 @@ async def get_setup_status() -> dict[str, Any]:
     adb = resolve_adb(cfg)
     fb = resolve_fastboot(cfg)
     mtk_py, mtk_script = resolve_mtk(cfg)
+    spft_exe, spft_dir, spft_da = resolve_spft(cfg)
+    spft_saved = bool((cfg.get("spft_path") or "").strip())
+
+    spft_item: dict[str, Any]
+    if spft_exe and spft_dir:
+        spft_item = {
+            "id": "spft",
+            "title": "SP Flash Tool (Download Only / sparse)",
+            "ok": True,
+            "detail": (
+                f"{spft_exe} (DA: {Path(spft_da).name if spft_da else 'не найден'})"
+                + ("" if spft_saved else " — найден автоматически, можно сохранить в настройки")
+            ),
+            "auto_install": False,
+            "config_key": "spft_path",
+            "detected_path": spft_dir if not spft_saved else "",
+            "action_label": "Сохранить путь" if not spft_saved else "",
+        }
+    else:
+        spft_item = {
+            "id": "spft",
+            "title": "SP Flash Tool (Download Only / sparse)",
+            "ok": False,
+            "detail": "Не найден. Укажи папку SP_Flash_Tool или скачай архив с официального сайта.",
+            "auto_install": False,
+            "config_key": "spft_path",
+            "pick_dir": True,
+            "external_url": SPFT_DOWNLOAD_URL,
+            "action_label": "Указать папку",
+            "download_label": "Скачать SPFT",
+        }
 
     items: list[dict[str, Any]] = [
         {
@@ -108,6 +149,7 @@ async def get_setup_status() -> dict[str, Any]:
             "auto_install": True,
             "action_label": "Скачать и установить",
         },
+        spft_item,
     ]
 
     if os.name == "nt":

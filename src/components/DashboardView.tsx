@@ -78,6 +78,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         action,
         protocol: proto,
         brand_id: brand.id,
+        device_name: device?.protocol !== "mtk" ? device?.label : undefined,
         serial: device?.protocol === proto ? device.serial : undefined,
         auto_backup: config.auto_backup_critical,
         auto_reset: config.auto_reset_after_mtk,
@@ -118,6 +119,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         op: "read",
         partitions: [fullRootPart],
         brand_id: brand.id,
+        device_name: device?.protocol !== "mtk" ? device?.label : undefined,
         auto_reset: config.auto_reset_after_mtk,
       });
       onToast(`Чтение ${fullRootPart}: ${res.output_dir}`);

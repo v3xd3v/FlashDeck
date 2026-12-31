@@ -254,6 +254,21 @@ class CommandRunner:
                         if note not in job.warnings:
                             job.warnings.append(note)
                         job.soft_error = True
+                    elif "unknown lockstate or no lockstate" in low or "eof when reading a line" in low:
+                        note = "seccfg пустой или неизвестного формата — mtkclient запросил ручной ввод (v3/v4). Для безопасности запусти эту команду вручную в терминале."
+                        if note not in job.warnings:
+                            job.warnings.append(note)
+                        job.soft_error = True
+                    elif "s_com_port_open_fail" in low:
+                        note = "SPFT не смог открыть COM/ttyACM0 (1013). Проверь udev/ModemManager; на Linux 7.0 нужен gcc для авто-шима TIOCCBRK."
+                        if note not in job.warnings:
+                            job.warnings.append(note)
+                        job.soft_error = True
+                    elif "s_dl_get_dram_setting_fail" in low:
+                        note = "SPFT ошибка 5054 (нет EMI/DRAM): в BROM-режиме нужно отметить preloader от родной прошивки."
+                        if note not in job.warnings:
+                            job.warnings.append(note)
+                        job.soft_error = True
 
                     m = PROGRESS_RE.search(clean)
                     if m:

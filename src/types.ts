@@ -81,6 +81,9 @@ export interface LogEntry {
 
 export interface AppConfig {
   mtkclient_path: string;
+  spft_path: string;
+  spft_da_path: string;
+  mtk_engine: "mtkclient" | "spft";
   adb_path: string;
   fastboot_path: string;
   backup_dir: string;
@@ -140,6 +143,8 @@ export interface BackupFolderInfo {
   file_count: number;
   empty_count: number;
   partial_count: number;
+  gpt_matched?: boolean;
+  gpt_source?: "folder" | "last" | "none";
   files: BackupFileInfo[];
 }
 
@@ -149,6 +154,8 @@ export interface BackupsSummary {
   missing_critical: string[];
   missing_from_gpt: string[];
   has_gpt: boolean;
+  compare_gpt?: boolean;
+  gpt_matched_any?: boolean;
 }
 
 export interface AdbPackage {
@@ -172,6 +179,10 @@ export interface SetupItem {
   action_label: string;
   install_cmd?: string;
   external_url?: string;
+  config_key?: string;
+  detected_path?: string;
+  pick_dir?: boolean;
+  download_label?: string;
 }
 
 export interface SetupStatus {

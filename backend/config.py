@@ -32,9 +32,33 @@ def _default_backup_dir() -> str:
     return str(Path.home() / "FlashDeckBackups")
 
 
+def _default_spft_path() -> str:
+    exe_name = "flash_tool.exe" if os.name == "nt" else "flash_tool"
+    candidates: list[Path] = []
+    for base in (Path.home(), Path.home() / "Downloads", Path.home() / "Documents", Path("/opt")):
+        if base.is_dir():
+            for child in sorted(base.iterdir()):
+                if child.is_dir() and "sp_flash_tool" in child.name.lower():
+                    candidates.append(child)
+    if os.name == "nt":
+        for drive in ("C:/", "D:/"):
+            dp = Path(drive)
+            if dp.is_dir():
+                for child in sorted(dp.iterdir()):
+                    if child.is_dir() and "sp_flash_tool" in child.name.lower():
+                        candidates.append(child)
+    for p in candidates:
+        if (p / exe_name).is_file():
+            return str(p)
+    return ""
+
+
 def default_config() -> dict[str, Any]:
     return {
         "mtkclient_path": _default_mtkclient_path(),
+        "spft_path": _default_spft_path(),
+        "spft_da_path": "",
+        "mtk_engine": "mtkclient",
         "adb_path": "",
         "fastboot_path": "",
         "backup_dir": _default_backup_dir(),
@@ -126,6 +150,34 @@ def resolve_mtk(cfg: dict[str, Any] | None = None) -> tuple[str | None, str | No
 
     sys_py = shutil.which("python3") or shutil.which("python")
     return sys_py, str(mtk_py)
+
+
+def resolve_spft(cfg: dict[str, Any] | None = None) -> tuple[str | None, str | None, str | None]:
+    """Return (flash_tool_exe, spft_dir, da_path) if available."""
+    c = cfg or load_config()
+    exe_name = "flash_tool.exe" if os.name == "nt" else "flash_tool"
+    raw = (c.get("spft_path") or "").strip() or _default_spft_path()
+    if not raw:
+        return None, None, None
+    p = Path(raw)
+    if p.is_file() and p.name.lower().startswith("flash_tool"):
+        spft_dir = p.parent
+        exe = p
+    elif p.is_dir():
+        spft_dir = p
+        exe = p / exe_name
+    else:
+        return None, None, None
+    if not exe.is_file():
+        return None, None, None
+
+    da_override = (c.get("spft_da_path") or "").strip()
+    da_path: str | None = None
+    if da_override and Path(da_override).is_file():
+        da_path = str(Path(da_override))
+    elif (spft_dir / "MTK_AllInOne_DA.bin").is_file():
+        da_path = str(spft_dir / "MTK_AllInOne_DA.bin")
+    return str(exe), str(spft_dir), da_path
 
 
 def load_brands() -> list[dict[str, Any]]:

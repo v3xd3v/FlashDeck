@@ -94,6 +94,7 @@ export const api = {
     action: string;
     protocol: string;
     brand_id: string;
+    device_name?: string;
     serial?: string;
     auto_backup: boolean;
     auto_reset?: boolean;
@@ -122,9 +123,15 @@ export const api = {
   },
   partitionOp: (payload: {
     protocol: "mtk" | "fastboot";
-    op: "read" | "write" | "erase";
+    engine?: "mtkclient" | "spft";
+    op: "read" | "write" | "erase" | "scatter_download";
     partitions: string[];
     file_path?: string;
+    scatter_path?: string;
+    chip_name?: string;
+    storage_type?: string;
+    file_overrides?: Record<string, string>;
+    device_name?: string;
     output_dir?: string;
     serial?: string;
     brand_id: string;
@@ -144,8 +151,10 @@ export const api = {
       body: JSON.stringify({ component }),
     }),
   getUdevStatus: () => req<UdevStatus>("/api/udev/status"),
-  getBackups: (brandId: string) =>
-    req<BackupsSummary>(`/api/backups?brand_id=${encodeURIComponent(brandId)}`),
+  getBackups: (brandId: string, compareGpt = true) =>
+    req<BackupsSummary>(
+      `/api/backups?brand_id=${encodeURIComponent(brandId)}&compare_gpt=${compareGpt ? "true" : "false"}`
+    ),
   hashBackupFile: (folder: string, filename: string) =>
     req<{ folder: string; filename: string; size_bytes: number; sha256: string }>(
       `/api/backups/hash?folder=${encodeURIComponent(folder)}&filename=${encodeURIComponent(filename)}`
